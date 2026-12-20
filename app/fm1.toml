@@ -1,6 +1,6 @@
 # FM1 Sunset Driver - fm1-base build settings (tools/build.py). Built by build_fm1.bat (WSL, JieLi's toolchain).
 name = "SUNSET_DRIVER"
-id_prefix = "FM-1_991"           # identity: releases FM-1_991XXYYZZ (0.2 = FM-1_991000200), checked free on The Firmware Hub
+id_prefix = "FM-1_193"           # identity: releases FM-1_193XXYYZZ (0.2 = FM-1_193000200); installers see "FM-1_193" (the first three digits). Checked free on The Firmware Hub
 usb_manufacturer = "Sunset Driver"
 usb_product = "SUNSET DRIVER FM-1"
 include = ["../src"]
