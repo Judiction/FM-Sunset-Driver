@@ -5,5 +5,6 @@
   "play": "https://judiction.github.io/FM-Sunset-Driver/",
   "image": "docs/card.png",
   "color": "#FF7A59",
-  "sounds": "none – all synthesised"
+  "sounds": "none – all synthesised",
+  "verify": "hub-bac02e55"
 }
