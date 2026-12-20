@@ -1,0 +1,9 @@
+{
+  "what": "A generative drive into the sunset: a pixel-art car cruises toward the horizon and everything on the road plays music. Fence posts are drums, flowers ring bells, mountains shape the pads and the sun sets the mood.",
+  "author": "BE A STEREOTYPE",
+  "kinds": ["synth"],
+  "play": "https://judiction.github.io/FM-Sunset-Driver/",
+  "image": "docs/card.png",
+  "color": "#FF7A59",
+  "sounds": "none – all synthesised"
+}

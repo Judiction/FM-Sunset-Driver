@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sunset Driver - FM-1 simulator</title>
+<style>
+  :root { --bg:#141218; --body:#23212a; --edge:#34313d; --txt:#d8d4e4; --dim:#8b869a; --acc:#ff7a9a; --led:#ff5a3c; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:radial-gradient(ellipse at top,#2a2036,#121016 70%); color:var(--txt);
+         font:13px/1.4 system-ui,Segoe UI,sans-serif; display:flex; flex-direction:column; align-items:center; min-height:100vh; }
+  h1 { font-size:15px; letter-spacing:3px; font-weight:600; margin:16px 0 2px; color:#ffb0c4; }
+  .sub { color:var(--dim); margin-bottom:12px; font-size:12px; }
+  .device { background:linear-gradient(#2b2833,#1d1b23); border:1px solid var(--edge); border-radius:18px; padding:18px 22px 20px;
+            box-shadow:0 20px 60px #0009, inset 0 1px 0 #ffffff14; }
+  .top { display:flex; gap:22px; align-items:center; justify-content:center; }
+  .col { display:flex; flex-direction:column; gap:14px; align-items:center; }
+  .grid2 { display:grid; grid-template-columns:repeat(2,auto); gap:14px 16px; }
+  .screen-wrap { position:relative; padding:10px; background:#0b0a0e; border-radius:10px; border:1px solid #000; box-shadow:inset 0 0 12px #000; }
+  canvas { display:block; width:480px; height:480px; image-rendering:pixelated; image-rendering:crisp-edges; border-radius:3px; }
+  #start { position:absolute; inset:10px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px;
+           background:#0b0a12a0; cursor:pointer; border-radius:3px; text-align:center; }
+  #start b { font-size:20px; letter-spacing:4px; color:#ffb0c4; }
+  #start span { color:var(--dim); }
+  .knob { width:58px; display:flex; flex-direction:column; align-items:center; gap:4px; user-select:none; }
+  .knob .dial { width:46px; height:46px; border-radius:50%; background:radial-gradient(circle at 35% 30%,#56525f,#24222a 70%);
+                border:1px solid #0008; box-shadow:0 3px 6px #0008; position:relative; cursor:ns-resize; touch-action:none; }
+  .knob .dial::after { content:""; position:absolute; left:50%; top:4px; width:3px; height:13px; margin-left:-1.5px; background:#f0ecf8; border-radius:2px; }
+  .knob label { font-size:10px; letter-spacing:1px; color:var(--dim); }
+  .knob kbd { font-size:9px; }
+  .buttons { display:flex; gap:7px; justify-content:center; margin:16px 0 12px; flex-wrap:wrap; }
+  .btn { width:52px; display:flex; flex-direction:column; align-items:center; gap:3px; user-select:none; }
+  .btn .cap { width:44px; height:24px; border-radius:6px; background:linear-gradient(#45414e,#2d2a34); border:1px solid #0009;
+              box-shadow:0 2px 3px #0008; cursor:pointer; position:relative; }
+  .btn .cap::before { content:""; position:absolute; left:50%; top:4px; width:8px; height:4px; margin-left:-4px; border-radius:2px; background:#3a2a28; }
+  .btn.on .cap::before { background:var(--led); box-shadow:0 0 8px var(--led); }
+  .btn.dim .cap::before { background:#8a3a2c; }
+  .btn.down .cap { transform:translateY(1px); background:linear-gradient(#3a3742,#26232c); }
+  .btn label { font-size:9.5px; letter-spacing:.5px; color:var(--txt); }
+  kbd { font:9.5px/1 ui-monospace,Consolas,monospace; color:#b7b0c8; background:#ffffff10; border:1px solid #ffffff1c; border-radius:3px; padding:1px 3px; }
+  .keys { position:relative; height:150px; margin:0 auto; }
+  .key { position:absolute; top:0; border-radius:0 0 5px 5px; cursor:pointer; user-select:none; display:flex; flex-direction:column;
+         justify-content:flex-end; align-items:center; padding-bottom:6px; gap:3px; }
+  .key.w { width:39px; height:150px; background:linear-gradient(#eeeaf2,#cfc9d6); border:1px solid #0006; color:#3a3546; z-index:1; }
+  .key.b { width:26px; height:92px; background:linear-gradient(#2a2730,#121016); border:1px solid #000; color:#c8c2d6; z-index:2; }
+  .key.down.w { background:linear-gradient(#d4cede,#b7b0c4); }
+  .key.down.b { background:linear-gradient(#1a1820,#08070a); }
+  .key .lab { font-size:8px; letter-spacing:.3px; writing-mode:vertical-rl; transform:rotate(180deg); white-space:nowrap; }
+  .key .led { width:7px; height:7px; border-radius:50%; background:#0003; }
+  .key.b .led { background:#fff1; }
+  .key.lit .led { background:var(--led); box-shadow:0 0 7px var(--led); }
+  .key.dimlit .led { background:#c0603f; }
+  .key.lower.w { background:linear-gradient(#f2ece4,#d8cbbd); }
+  .info { display:grid; grid-template-columns:1fr 1fr 1fr; gap:14px; max-width:1060px; margin:18px 12px 30px; }
+  .card { background:#1c1a22cc; border:1px solid var(--edge); border-radius:10px; padding:12px 14px; }
+  .card h3 { margin:0 0 6px; font-size:11px; letter-spacing:2px; color:#ffb0c4; font-weight:600; }
+  .card table { border-collapse:collapse; width:100%; }
+  .card td { padding:2px 4px; vertical-align:top; color:var(--txt); }
+  .card td:first-child { color:var(--dim); white-space:nowrap; }
+  #status { font:12px ui-monospace,Consolas,monospace; color:#cfc6e8; margin-top:8px; min-height:18px; }
+  .vol { display:flex; flex-direction:column; align-items:center; gap:4px; }
+  .vol input { writing-mode:vertical-lr; direction:rtl; height:110px; }
+  a { color:#ffb0c4; }
+</style>
+</head>
+<body>
+<h1>SUNSET DRIVER</h1>
+<div class="sub">A generative drive for the FM-1. This is the browser simulator; it runs the same C code that goes on the device.</div>
+
+<div class="device">
+  <div class="top">
+    <div class="col">
+      <div class="knob" data-enc="0"><div class="dial"></div><label>SELECT</label><kbd>&larr; &rarr;</kbd></div>
+      <div class="knob" data-enc="1"><div class="dial"></div><label>ALGO</label><kbd>Tab</kbd></div>
+      <div class="knob" data-enc="2"><div class="dial"></div><label>PRESET</label><kbd>&darr; &uarr;</kbd></div>
+    </div>
+    <div class="screen-wrap">
+      <canvas id="lcd" width="240" height="240"></canvas>
+      <div id="start"><b>START THE DRIVE</b><span>click to turn the key (sound on)</span></div>
+    </div>
+    <div class="col">
+      <div class="grid2">
+        <div class="knob" data-enc="3"><div class="dial"></div><label>K1</label><kbd>[ ]</kbd></div>
+        <div class="knob" data-enc="4"><div class="dial"></div><label>K2</label><kbd>; '</kbd></div>
+        <div class="knob" data-enc="5"><div class="dial"></div><label>K3</label><kbd>, .</kbd></div>
+        <div class="knob" data-enc="6"><div class="dial"></div><label>K4</label><kbd>- =</kbd></div>
+      </div>
+      <div class="vol"><input id="vol" type="range" min="0" max="100" value="80"><label style="font-size:10px;color:var(--dim)">MASTER</label></div>
+    </div>
+  </div>
+  <div class="buttons" id="buttons"></div>
+  <div class="keys" id="keys"></div>
+  <div id="status"></div>
+</div>
+
+<div class="info">
+  <div class="card">
+    <h3>THE SCENE IS THE SONG</h3>
+    <table>
+      <tr><td>Car colour</td><td>lead synth's wave (9 colours, 9 timbres)</td></tr>
+      <tr><td>Fence posts</td><td>kick drum (left), markers: snare/clap (right)</td></tr>
+      <tr><td>Red rumble</td><td>bass notes</td></tr>
+      <tr><td>Centre dashes</td><td>hi-hats (yellow double: open hat)</td></tr>
+      <tr><td>Flowers</td><td>bells &amp; glints; farther out = higher</td></tr>
+      <tr><td>Mountains</td><td>the pad's waveform (ridge shape) &amp; chords</td></tr>
+      <tr><td>Clouds</td><td>reverb, chorus, air</td></tr>
+      <tr><td>Sun / moon</td><td>the mood and the musical mode</td></tr>
+      <tr><td>Speed</td><td>tempo (km/h = BPM)</td></tr>
+      <tr><td>Bends</td><td>phaser, filter sweeps, stereo pan</td></tr>
+      <tr><td>Lamps, stars</td><td>night strums and star glints</td></tr>
+      <tr><td>Cars, birds</td><td>whooshes and birdsong</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h3>PLAY IT</h3>
+    <table>
+      <tr><td>Low keys</td><td>pick a thing to edit (press again: page 2)<br><kbd>Z X C V B N M</kbd> + <kbd>S D F H J</kbd></td></tr>
+      <tr><td>High keys</td><td>play along, always in key<br><kbd>Q W E R T Y U I O</kbd> + <kbd>2 3 4 6 7 9</kbd></td></tr>
+      <tr><td>K1 - K4</td><td>its four values; drag, scroll, or keys. <kbd>Shift</kbd> = faster</td></tr>
+      <tr><td>SELECT</td><td>next / previous thing</td></tr>
+      <tr><td>PRESET</td><td>browse your 8 saved routes</td></tr>
+      <tr><td>Hold HOME</td><td>help on the screen</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h3>BUTTONS</h3>
+    <table>
+      <tr><td>PLAY <kbd>Space</kbd></td><td>drive / park (the music drifts on)</td></tr>
+      <tr><td>REC <kbd>Backspace</kbd></td><td>detour (new road); hold: NEW TRIP</td></tr>
+      <tr><td>SAVE <kbd>Enter</kbd></td><td>save a route (press twice)</td></tr>
+      <tr><td>HOME <kbd>Esc</kbd></td><td>clean view; hold: help</td></tr>
+      <tr><td>SEQ <kbd>G</kbd></td><td>journey: time passes by itself</td></tr>
+      <tr><td>LFO <kbd>L</kbd></td><td>wander: slow drift of everything</td></tr>
+      <tr><td>ARP <kbd>A</kbd></td><td>arpeggiate the keys you hold</td></tr>
+      <tr><td>FX <kbd>0</kbd> / GLO <kbd>8</kbd></td><td>jump to STUDIO / DRIVE</td></tr>
+      <tr><td>OCT <kbd>PgDn</kbd> <kbd>PgUp</kbd></td><td>octave of your keys</td></tr>
+      <tr><td>ENV <kbd>K</kbd> / EDIT <kbd>P</kbd></td><td>clock &amp; speed / pin the panel</td></tr>
+    </table>
+    <p style="margin:8px 0 0;color:var(--dim)">Routes are kept in this browser. <a href="#" id="clear">Forget saved routes</a></p>
+  </div>
+</div>
+
+<script>
+"use strict";
+const WASM_B64 = "%%WASM_BASE64%%";
+
+const BTN = [["FX","0"],["SEL","Tab"],["ENV","K"],["LFO","L"],["EDIT","P"],["GLO","8"],["HOME","Esc"],["SAVE","Enter"],
+             ["ARP","A"],["SEQ","G"],["PLAY","Space"],["REC","Bksp"],["OCT-","PgDn"],["OCT+","PgUp"]];
+const KEY_CODES = { Digit0:0, Tab:1, KeyK:2, KeyL:3, KeyP:4, Digit8:5, Escape:6, Enter:7, KeyA:8, KeyG:9, Space:10, Backspace:11,
+                    PageDown:12, PageUp:13 };
+const LOWER_LABEL = ["CAR","DRIVE","ROAD","WEATHER","FENCE","TRAFFIC","FLOWERS","MOUNTAINS","NIGHT","CLOUDS","STUDIO","SKY"];
+const PIANO = { KeyZ:0, KeyS:1, KeyX:2, KeyD:3, KeyC:4, KeyF:5, KeyV:6, KeyB:7, KeyH:8, KeyN:9, KeyJ:10, KeyM:11,
+                KeyQ:12, Digit2:13, KeyW:14, Digit3:15, KeyE:16, Digit4:17, KeyR:18, KeyT:19, Digit6:20, KeyY:21, Digit7:22,
+                KeyU:23, KeyI:24, Digit9:25, KeyO:26 };
+const ENC_KEYS = { ArrowLeft:[0,-1], ArrowRight:[0,1], ArrowDown:[2,-1], ArrowUp:[2,1], BracketLeft:[3,-1], BracketRight:[3,1],
+                   Semicolon:[4,-1], Quote:[4,1], Comma:[5,-1], Period:[5,1], Minus:[6,-1], Equal:[6,1] };
+const NOTE = ["F","F#","G","G#","A","A#","B","C","C#","D","D#","E"];
+const WHITE = [0,2,4,6,7,9,11,12,14,16,18,19,21,23,24,26];
+
+let W = null, mem = null, ctx = null, node = null, gain = null;
+let buttons = 0, keys = 0, mouseKeys = 0, genFrames = 0, playedFrames = 0, last = 0, started = false;
+const keyEls = [], btnEls = [];
+
+/* ---------------------------------------------------------------- the panel */
+const bwrap = document.getElementById("buttons");
+BTN.forEach(([name, kb], i) => {
+  const d = document.createElement("div");
+  d.className = "btn";
+  d.innerHTML = `<div class="cap"></div><label>${name}</label><kbd>${kb}</kbd>`;
+  const cap = d.querySelector(".cap");
+  const down = e => { e.preventDefault(); buttons |= 1 << i; d.classList.add("down"); cap.setPointerCapture?.(e.pointerId); };
+  const up = () => { buttons &= ~(1 << i); d.classList.remove("down"); };
+  cap.addEventListener("pointerdown", down);
+  cap.addEventListener("pointerup", up);
+  cap.addEventListener("pointercancel", up);
+  bwrap.appendChild(d);
+  btnEls.push(d);
+});
+
+const kwrap = document.getElementById("keys");
+const KW = 40;
+kwrap.style.width = (WHITE.length * KW) + "px";
+for (let k = 0; k < 27; k++) {
+  const isW = WHITE.includes(k), d = document.createElement("div");
+  d.className = "key " + (isW ? "w" : "b") + (k < 12 ? " lower" : "");
+  let x;
+  if (isW) x = WHITE.indexOf(k) * KW;
+  else x = (WHITE.indexOf(k - 1) + 1) * KW - 13;
+  d.style.left = x + "px";
+  const pk = Object.keys(PIANO).find(c => PIANO[c] === k).replace("Key", "").replace("Digit", "");
+  const lab = k < 12 ? LOWER_LABEL[k] : NOTE[k % 12] + (k < 7 ? 3 : k < 19 ? 4 : 5);
+  d.innerHTML = `<span class="lab">${lab}</span><span class="led"></span><kbd>${pk}</kbd>`;
+  const down = e => { e.preventDefault(); mouseKeys |= 1 << k; d.setPointerCapture?.(e.pointerId); };
+  const up = () => { mouseKeys &= ~(1 << k); };
+  d.addEventListener("pointerdown", down);
+  d.addEventListener("pointerup", up);
+  d.addEventListener("pointercancel", up);
+  kwrap.appendChild(d);
+  keyEls.push(d);
+}
+
+/* knobs: drag up / down, or scroll */
+const angles = [0,0,0,0,0,0,0];
+function turn(i, d) {
+  if (!W) return;
+  W.wasm_enc(i, d);
+  angles[i] += d * 18;
+  document.querySelector(`.knob[data-enc="${i}"] .dial`).style.transform = `rotate(${angles[i]}deg)`;
+}
+document.querySelectorAll(".knob").forEach(k => {
+  const i = +k.dataset.enc, dial = k.querySelector(".dial");
+  let y0 = null, acc = 0;
+  dial.addEventListener("pointerdown", e => { y0 = e.clientY; acc = 0; dial.setPointerCapture(e.pointerId); });
+  dial.addEventListener("pointermove", e => {
+    if (y0 === null) return;
+    acc += (y0 - e.clientY); y0 = e.clientY;
+    while (acc >= 7) { turn(i, 1); acc -= 7; }
+    while (acc <= -7) { turn(i, -1); acc += 7; }
+  });
+  dial.addEventListener("pointerup", () => { y0 = null; });
+  dial.addEventListener("wheel", e => { e.preventDefault(); turn(i, (e.deltaY < 0 ? 1 : -1) * (e.shiftKey ? 4 : 1)); }, { passive:false });
+});
+
+/* the computer's keyboard */
+let keyKeys = 0;
+addEventListener("keydown", e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const c = e.code;
+  if (c in ENC_KEYS) { e.preventDefault(); const [i, d] = ENC_KEYS[c]; turn(i, d * (e.shiftKey ? 4 : 1)); return; }
+  if (c === "Tab") { e.preventDefault(); if (!e.repeat) turn(1, 1); }
+  if (c in KEY_CODES) { e.preventDefault(); if (c !== "Tab") buttons |= 1 << KEY_CODES[c]; btnEls[KEY_CODES[c]].classList.add("down"); return; }
+  if (c in PIANO) { e.preventDefault(); if (!e.repeat) keyKeys |= 1 << PIANO[c]; }
+});
+addEventListener("keyup", e => {
+  const c = e.code;
+  if (c in KEY_CODES) { buttons &= ~(1 << KEY_CODES[c]); btnEls[KEY_CODES[c]].classList.remove("down"); }
+  if (c in PIANO) keyKeys &= ~(1 << PIANO[c]);
+});
+addEventListener("blur", () => { keyKeys = 0; buttons = 0; });
+
+document.getElementById("clear").onclick = e => {
+  e.preventDefault();
+  if (!confirm("Forget the autosave and all 8 saved routes in this browser?")) return;
+  for (let i = 0; i <= 8; i++) localStorage.removeItem("sunsetdriver.slot" + i);
+  location.reload();
+};
+
+/* ---------------------------------------------------------------- storage */
+function b64(bytes) { let s = ""; for (const b of bytes) s += String.fromCharCode(b); return btoa(s); }
+function unb64(s) { const t = atob(s), a = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) a[i] = t.charCodeAt(i); return a; }
+const env = {
+  js_store_load(slot, ptr, n) {
+    try {
+      const s = localStorage.getItem("sunsetdriver.slot" + slot);
+      if (!s) return 0;
+      const a = unb64(s);
+      if (a.length !== n) return 0;
+      new Uint8Array(mem.buffer, ptr, n).set(a);
+      return 1;
+    } catch (e) { return 0; }
+  },
+  js_store_save(slot, ptr, n) {
+    try { localStorage.setItem("sunsetdriver.slot" + slot, b64(new Uint8Array(mem.buffer, ptr, n))); return 1; }
+    catch (e) { return 0; }
+  },
+};
+
+/* ---------------------------------------------------------------- sound */
+const WORKLET = `
+class Feed extends AudioWorkletProcessor {
+  constructor() {
+    super(); this.N = 1 << 15; this.L = new Float32Array(this.N); this.R = new Float32Array(this.N);
+    this.w = 0; this.r = 0; this.n = 0;
+    this.port.onmessage = e => { const d = e.data, M = this.N - 1;
+      for (let i = 0; i < d.length; i += 2) { this.L[this.w & M] = d[i]; this.R[this.w & M] = d[i + 1]; this.w++; } };
+  }
+  process(inputs, outputs) {
+    const o = outputs[0], l = o[0], r = o[1] || o[0], M = this.N - 1;
+    for (let i = 0; i < l.length; i++) {
+      if (this.r < this.w) { l[i] = this.L[this.r & M]; r[i] = this.R[this.r & M]; this.r++; } else { l[i] = 0; r[i] = 0; }
+    }
+    if ((++this.n & 3) === 0) this.port.postMessage(this.r);
+    return true;
+  }
+}
+registerProcessor("feed", Feed);`;
+
+const SR = 44100, TARGET = 3584, CHUNK = 512;
+function pump() {
+  if (!started) return;
+  let guard = 0;
+  while (genFrames - playedFrames < TARGET && guard++ < 16) {
+    const p = W.wasm_audio(CHUNK);
+    const a = new Float32Array(mem.buffer, p, CHUNK * 2).slice();
+    node.port.postMessage(a, [a.buffer]);
+    genFrames += CHUNK;
+  }
+}
+
+async function start() {
+  if (started) return;
+  ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: SR, latencyHint: "interactive" });
+  const url = URL.createObjectURL(new Blob([WORKLET], { type: "application/javascript" }));
+  await ctx.audioWorklet.addModule(url);
+  node = new AudioWorkletNode(ctx, "feed", { outputChannelCount: [2] });
+  node.port.onmessage = e => { playedFrames = e.data; };
+  gain = ctx.createGain();
+  gain.gain.value = 0.8;
+  node.connect(gain).connect(ctx.destination);
+  await ctx.resume();
+  started = true;
+  document.getElementById("start").style.display = "none";
+  setInterval(pump, 15);
+}
+document.getElementById("start").addEventListener("click", start);
+document.getElementById("vol").addEventListener("input", e => { if (gain) gain.gain.value = (+e.target.value / 100) ** 1.5; });
+
+/* ---------------------------------------------------------------- picture */
+const lcd = document.getElementById("lcd"), g = lcd.getContext("2d"), img = g.createImageData(240, 240);
+const R5 = new Uint8Array(32), G6 = new Uint8Array(64);
+for (let i = 0; i < 32; i++) R5[i] = (i * 255 / 31) | 0;
+for (let i = 0; i < 64; i++) G6[i] = (i * 255 / 63) | 0;
+const status = document.getElementById("status");
+const MOODS = ["MOONLIGHT","DAWN","MORNING","MIDDAY","AFTERNOON","GOLDEN HOUR","SUNSET","DUSK"];
+const MODES = ["major","dorian","phrygian","lydian","mixolydian","minor"];
+const PCS = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
+
+function frame(t) {
+  requestAnimationFrame(frame);
+  if (!W) return;
+  const dt = last ? Math.min((t - last) / 1000, 0.1) : 1 / 60;
+  last = t;
+  pump();
+  W.wasm_input(buttons, keys = started ? (keyKeys | mouseKeys) : 0);
+  const lat = started ? Math.max(0, genFrames - playedFrames) + Math.round(((ctx.outputLatency || ctx.baseLatency || 0.02)) * SR) : 0;
+  const p = W.wasm_frame(dt, lat);
+  const px = new Uint16Array(mem.buffer, p, 240 * 240), d = img.data;
+  for (let i = 0, j = 0; i < 57600; i++, j += 4) {
+    const v = px[i];
+    d[j] = R5[v >> 11]; d[j + 1] = G6[(v >> 5) & 63]; d[j + 2] = R5[v & 31]; d[j + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  /* lights */
+  const lb = W.wasm_lights(0), lk = W.wasm_lights(1), lbd = W.wasm_lights(2), lkd = W.wasm_lights(3);
+  for (let i = 0; i < 14; i++) {
+    btnEls[i].classList.toggle("on", !!(lb >> i & 1));
+    btnEls[i].classList.toggle("dim", !(lb >> i & 1) && !!(lbd >> i & 1));
+  }
+  for (let k = 0; k < 27; k++) {
+    keyEls[k].classList.toggle("lit", !!(lk >> k & 1));
+    keyEls[k].classList.toggle("dimlit", !(lk >> k & 1) && !!(lkd >> k & 1));
+    keyEls[k].classList.toggle("down", !!(keys >> k & 1));
+  }
+  const h = W.wasm_hour(), hh = Math.floor(h), mm = Math.floor((h - hh) * 60);
+  status.textContent = `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}  ·  ${MOODS[W.wasm_mood()]}  ·  ` +
+    `${PCS[W.wasm_tonic()]} ${MODES[W.wasm_mode()]}  ·  ${W.wasm_param(7, 0)} km/h`;
+}
+
+(async () => {
+  const bytes = unb64(WASM_B64);
+  const { instance } = await WebAssembly.instantiate(bytes, { env });
+  W = instance.exports;
+  mem = W.memory;
+  W.wasm_init();
+  requestAnimationFrame(frame);
+})().catch(e => { status.textContent = "Could not start: " + e; });
+</script>
+</body>
+</html>

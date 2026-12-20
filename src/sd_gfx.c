@@ -1,0 +1,300 @@
+/* FM1 Sunset Driver - drawing (see sd_gfx.h). */
+#include "sd_gfx.h"
+
+SD_BIG uint16_t g_fb[SD_W * SD_H];
+
+const float SD_BAYER[16] = {
+    0.5f / 16, 8.5f / 16, 2.5f / 16, 10.5f / 16, 12.5f / 16, 4.5f / 16, 14.5f / 16, 6.5f / 16,
+    3.5f / 16, 11.5f / 16, 1.5f / 16, 9.5f / 16, 15.5f / 16, 7.5f / 16, 13.5f / 16, 5.5f / 16,
+};
+
+void gfx_hspan(int x0, int x1, int y, uint16_t c)
+{
+    uint16_t *p;
+    if ((unsigned)y >= SD_H)
+        return;
+    if (x0 < 0)
+        x0 = 0;
+    if (x1 > SD_W)
+        x1 = SD_W;
+    p = g_fb + y * SD_W;
+    while (x0 < x1)
+        p[x0++] = c;
+}
+
+void gfx_rect(int x, int y, int w, int h, uint16_t c)
+{
+    int j;
+    for (j = y; j < y + h; j++)
+        gfx_hspan(x, x + w, j, c);
+}
+
+void gfx_rect_blend(int x, int y, int w, int h, uint16_t c, int t)
+{
+    int i, j;
+    for (j = y; j < y + h; j++)
+        for (i = x; i < x + w; i++)
+            px_blend(i, j, c, t);
+}
+
+void gfx_ellipse(float cx, float cy, float rx, float ry, uint16_t c)
+{
+    int y0 = (int)(cy - ry), y1 = (int)(cy + ry + 1.0f), y;
+    if (rx <= 0.0f || ry <= 0.0f)
+        return;
+    for (y = y0; y <= y1; y++) {
+        float dy = ((float)y + 0.5f - cy) / ry, w;
+        if (dy <= -1.0f || dy >= 1.0f)
+            continue;
+        w = rx * fm_sqrtf(1.0f - dy * dy);
+        gfx_hspan((int)(cx - w + 0.5f), (int)(cx + w + 0.5f), y, c);
+    }
+}
+
+void gfx_ellipse_blend(float cx, float cy, float rx, float ry, uint16_t c, int t)
+{
+    int y0 = (int)(cy - ry), y1 = (int)(cy + ry + 1.0f), y, x;
+    if (rx <= 0.0f || ry <= 0.0f)
+        return;
+    for (y = y0; y <= y1; y++) {
+        float dy = ((float)y + 0.5f - cy) / ry, w;
+        if (dy <= -1.0f || dy >= 1.0f)
+            continue;
+        w = rx * fm_sqrtf(1.0f - dy * dy);
+        for (x = (int)(cx - w + 0.5f); x < (int)(cx + w + 0.5f); x++)
+            px_blend(x, y, c, t);
+    }
+}
+
+/* additive soft light: k = (1 - d)^2 * amount inside the circle (d = distance^2 / r^2), added to each channel with
+ * the screen's ordered dither. In integers: the old channel plus floor(c * max * k + dither), capped, which is what
+ * decoding the pixel, adding and c565d gave; and only across each row's span of the circle. (The sun's glow covers
+ * most of the screen at sunset: this was two thirds of a frame.) */
+void gfx_glow(float cx, float cy, float r, rgb_t c, float amount)
+{
+    static int32_t bq[16];                              /* SD_BAYER in Q20 */
+    static int bq_ok;
+    int y0 = (int)(cy - r), y1 = (int)(cy + r + 1.0f), y;
+    float ir2 = 1.0f / (r * r), kscale = amount * 4096.0f;
+    int32_t cr, cg, cb;
+    if (amount <= 0.003f)
+        return;
+    if (!bq_ok) {
+        int i;
+        for (i = 0; i < 16; i++)
+            bq[i] = (int32_t)(SD_BAYER[i] * 1048576.0f);
+        bq_ok = 1;
+    }
+    cr = (int32_t)(sd_maxf(c.r, 0.0f) * 31.0f * 256.0f);  /* Q8, times k in Q12: Q20 */
+    cg = (int32_t)(sd_maxf(c.g, 0.0f) * 63.0f * 256.0f);
+    cb = (int32_t)(sd_maxf(c.b, 0.0f) * 31.0f * 256.0f);
+    if (y0 < 0) y0 = 0;
+    if (y1 > SD_H - 1) y1 = SD_H - 1;
+    for (y = y0; y <= y1; y++) {
+        float dy = (float)y - cy, dy2 = dy * dy * ir2, half;
+        int x0, x1, x;
+        uint16_t *row = &g_fb[y * SD_W];
+        const int32_t *bqr = &bq[(y & 3) * 4];
+        if (dy2 >= 1.0f)
+            continue;
+        half = r * fm_sqrtf(1.0f - dy2);
+        x0 = (int)(cx - half) - 1;
+        x1 = (int)(cx + half) + 1;
+        if (x0 < 0) x0 = 0;
+        if (x1 > SD_W - 1) x1 = SD_W - 1;
+        {
+        float dx = (float)x0 - cx, d = dx * dx * ir2 + dy2, dd = (2.0f * dx + 1.0f) * ir2, d2 = 2.0f * ir2;
+        for (x = x0; x <= x1; x++, d += dd, dd += d2) {   /* (d stepped along the row: (dx + 1)^2 - dx^2 = 2 dx + 1) */
+            float k;
+            int32_t kq, b, pr, pg, pb;
+            uint16_t p;
+            if (d >= 1.0f)
+                continue;
+            k = 1.0f - d;
+            kq = (int32_t)(k * k * kscale);
+            b = bqr[x & 3];
+            p = row[x];
+            pr = (p >> 11) + ((cr * kq + b) >> 20);
+            pg = ((p >> 5) & 63) + ((cg * kq + b) >> 20);
+            pb = (p & 31) + ((cb * kq + b) >> 20);
+            if (pr > 31) pr = 31;
+            if (pg > 63) pg = 63;
+            if (pb > 31) pb = 31;
+            row[x] = (uint16_t)(pr << 11 | pg << 5 | pb);
+        }
+        }
+    }
+}
+
+void gfx_line(int x0, int y0, int x1, int y1, uint16_t c)
+{
+    int dx = x1 > x0 ? x1 - x0 : x0 - x1, sx = x0 < x1 ? 1 : -1;
+    int dy = y1 > y0 ? y0 - y1 : y1 - y0, sy = y0 < y1 ? 1 : -1, err = dx + dy, n = 0;
+    for (;;) {
+        px(x0, y0, c);
+        if ((x0 == x1 && y0 == y1) || ++n > 2000)
+            break;
+        {
+            int e2 = 2 * err;
+            if (e2 >= dy) {
+                err += dy;
+                x0 += sx;
+            }
+            if (e2 <= dx) {
+                err += dx;
+                y0 += sy;
+            }
+        }
+    }
+}
+
+void gfx_line_thick(float x0, float y0, float x1, float y1, float w, uint16_t c)
+{
+    int i, n = (int)(w + 0.5f);
+    if (n <= 1) {
+        gfx_line((int)x0, (int)y0, (int)x1, (int)y1, c);
+        return;
+    }
+    for (i = 0; i < n; i++)
+        gfx_line((int)x0, (int)y0 - i, (int)x1, (int)y1 - i, c);
+}
+
+void gfx_sprite(const sd_sprite_t *s, int cx, int by, int dw, int dh, const uint16_t *pal, int flip)
+{
+    int x0 = cx - dw / 2, y0 = by - dh, dx, dy;
+    if (dw <= 0 || dh <= 0 || x0 >= SD_W || x0 + dw <= 0 || by <= 0 || y0 >= SD_H)
+        return;
+    for (dy = 0; dy < dh; dy++) {
+        int y = y0 + dy, sy = dy * s->h / dh;
+        const char *row;
+        if ((unsigned)y >= SD_H)
+            continue;
+        row = s->rows[sy];
+        for (dx = 0; dx < dw; dx++) {
+            int x = x0 + dx, sx = dx * s->w / dw;
+            char ch;
+            if ((unsigned)x >= SD_W)
+                continue;
+            ch = row[flip ? s->w - 1 - sx : sx];
+            if (ch == '.')
+                continue;
+            g_fb[y * SD_W + x] = pal[(unsigned char)ch & 127u];
+        }
+    }
+}
+
+void gfx_sprite_mirror(const sd_sprite_t *half, int cx, int by, const uint16_t *pal, float shear)
+{
+    int w = half->w, h = half->h, r, i;
+    for (r = 0; r < h; r++) {
+        int y = by - h + r, off = (int)(shear * (float)(h - r) / (float)h + (shear > 0 ? 0.5f : -0.5f));
+        const char *row = half->rows[r];
+        if ((unsigned)y >= SD_H)
+            continue;
+        for (i = 0; i < w; i++) {
+            char ch = row[i];
+            if (ch == '.')
+                continue;
+            px(cx - w + i + off, y, pal[(unsigned char)ch & 127u]);
+            px(cx + w - 1 - i + off, y, pal[(unsigned char)ch & 127u]);
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ font --- */
+/* 5 x 7, rows top to bottom, bit 4 the left column; ASCII 32 .. 95, lower case in FONT_LC */
+static const uint8_t FONT[64][7] = {
+    {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, {0x04, 0x04, 0x04, 0x04, 0x04, 0x00, 0x04},
+    {0x0A, 0x0A, 0x0A, 0x00, 0x00, 0x00, 0x00}, {0x0A, 0x0A, 0x1F, 0x0A, 0x1F, 0x0A, 0x0A},
+    {0x04, 0x0F, 0x14, 0x0E, 0x05, 0x1E, 0x04}, {0x18, 0x19, 0x02, 0x04, 0x08, 0x13, 0x03},
+    {0x0C, 0x12, 0x14, 0x08, 0x15, 0x12, 0x0D}, {0x0C, 0x04, 0x08, 0x00, 0x00, 0x00, 0x00},
+    {0x02, 0x04, 0x08, 0x08, 0x08, 0x04, 0x02}, {0x08, 0x04, 0x02, 0x02, 0x02, 0x04, 0x08},
+    {0x00, 0x04, 0x15, 0x0E, 0x15, 0x04, 0x00}, {0x00, 0x04, 0x04, 0x1F, 0x04, 0x04, 0x00},
+    {0x00, 0x00, 0x00, 0x00, 0x0C, 0x04, 0x08}, {0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00},
+    {0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C}, {0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x00},
+    {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E}, {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E},
+    {0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F}, {0x1F, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0E},
+    {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02}, {0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E},
+    {0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E}, {0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08},
+    {0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E}, {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C},
+    {0x00, 0x0C, 0x0C, 0x00, 0x0C, 0x0C, 0x00}, {0x00, 0x0C, 0x0C, 0x00, 0x0C, 0x04, 0x08},
+    {0x02, 0x04, 0x08, 0x10, 0x08, 0x04, 0x02}, {0x00, 0x00, 0x1F, 0x00, 0x1F, 0x00, 0x00},
+    {0x08, 0x04, 0x02, 0x01, 0x02, 0x04, 0x08}, {0x0E, 0x11, 0x01, 0x02, 0x04, 0x00, 0x04},
+    {0x0E, 0x11, 0x01, 0x0D, 0x15, 0x15, 0x0E}, {0x0E, 0x11, 0x11, 0x11, 0x1F, 0x11, 0x11},
+    {0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E}, {0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E},
+    {0x1C, 0x12, 0x11, 0x11, 0x11, 0x12, 0x1C}, {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F},
+    {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10}, {0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F},
+    {0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11}, {0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E},
+    {0x07, 0x02, 0x02, 0x02, 0x02, 0x12, 0x0C}, {0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11},
+    {0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F}, {0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11},
+    {0x11, 0x11, 0x19, 0x15, 0x13, 0x11, 0x11}, {0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E},
+    {0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10}, {0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D},
+    {0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11}, {0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E},
+    {0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04}, {0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E},
+    {0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04}, {0x11, 0x11, 0x11, 0x15, 0x15, 0x15, 0x0A},
+    {0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11}, {0x11, 0x11, 0x11, 0x0A, 0x04, 0x04, 0x04},
+    {0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F}, {0x0E, 0x08, 0x08, 0x08, 0x08, 0x08, 0x0E},
+    {0x00, 0x10, 0x08, 0x04, 0x02, 0x01, 0x00}, {0x0E, 0x02, 0x02, 0x02, 0x02, 0x02, 0x0E},
+    {0x04, 0x0A, 0x11, 0x00, 0x00, 0x00, 0x00}, {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1F},
+};
+
+/* lower case a .. z, 5 x 7 (g j p q y end on the bottom row with a short tail) */
+static const uint8_t FONT_LC[26][7] = {
+    {0x00, 0x00, 0x0E, 0x01, 0x0F, 0x11, 0x0F}, {0x10, 0x10, 0x16, 0x19, 0x11, 0x11, 0x1E},
+    {0x00, 0x00, 0x0E, 0x10, 0x10, 0x11, 0x0E}, {0x01, 0x01, 0x0D, 0x13, 0x11, 0x11, 0x0F},
+    {0x00, 0x00, 0x0E, 0x11, 0x1F, 0x10, 0x0E}, {0x06, 0x09, 0x08, 0x1C, 0x08, 0x08, 0x08},
+    {0x00, 0x0F, 0x11, 0x11, 0x0F, 0x01, 0x0E}, {0x10, 0x10, 0x16, 0x19, 0x11, 0x11, 0x11},
+    {0x04, 0x00, 0x0C, 0x04, 0x04, 0x04, 0x0E}, {0x02, 0x00, 0x06, 0x02, 0x02, 0x12, 0x0C},
+    {0x10, 0x10, 0x12, 0x14, 0x18, 0x14, 0x12}, {0x0C, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E},
+    {0x00, 0x00, 0x1A, 0x15, 0x15, 0x11, 0x11}, {0x00, 0x00, 0x16, 0x19, 0x11, 0x11, 0x11},
+    {0x00, 0x00, 0x0E, 0x11, 0x11, 0x11, 0x0E}, {0x00, 0x00, 0x1E, 0x11, 0x1E, 0x10, 0x10},
+    {0x00, 0x00, 0x0D, 0x13, 0x0F, 0x01, 0x01}, {0x00, 0x00, 0x16, 0x19, 0x10, 0x10, 0x10},
+    {0x00, 0x00, 0x0E, 0x10, 0x0E, 0x01, 0x1E}, {0x08, 0x08, 0x1C, 0x08, 0x08, 0x09, 0x06},
+    {0x00, 0x00, 0x11, 0x11, 0x11, 0x13, 0x0D}, {0x00, 0x00, 0x11, 0x11, 0x11, 0x0A, 0x04},
+    {0x00, 0x00, 0x11, 0x11, 0x15, 0x15, 0x0A}, {0x00, 0x00, 0x11, 0x0A, 0x04, 0x0A, 0x11},
+    {0x00, 0x00, 0x11, 0x11, 0x0F, 0x01, 0x0E}, {0x00, 0x00, 0x1F, 0x02, 0x04, 0x08, 0x1F},
+};
+
+static const uint8_t *glyph(char ch)
+{
+    unsigned c = (unsigned char)ch;
+    if (c >= 'a' && c <= 'z')
+        return FONT_LC[c - 'a'];
+    if (c < 32u || c > 95u)
+        c = 32u;
+    return FONT[c - 32u];
+}
+
+static int text_t = 32;
+void gfx_text_alpha(float a) { text_t = (int)(sd_clampf(a, 0.0f, 1.0f) * 32.0f + 0.5f); }
+
+int gfx_text(int x, int y, const char *s, uint16_t c, int scale)
+{
+    while (*s) {
+        const uint8_t *g = glyph(*s++);
+        int r, b;
+        for (r = 0; r < 7; r++)
+            for (b = 0; b < 5; b++)
+                if (g[r] >> (4 - b) & 1u) {
+                    if (text_t < 32) {
+                        int i, j;
+                        for (j = 0; j < scale; j++)
+                            for (i = 0; i < scale; i++)
+                                px_blend(x + b * scale + i, y + r * scale + j, c, text_t);
+                    } else if (scale == 1)
+                        px(x + b, y + r, c);
+                    else
+                        gfx_rect(x + b * scale, y + r * scale, scale, scale, c);
+                }
+        x += 6 * scale;
+    }
+    return x;
+}
+
+int gfx_text_shadow(int x, int y, const char *s, uint16_t c, int scale)
+{
+    gfx_text(x + 1, y + 1, s, 0, scale);
+    return gfx_text(x, y, s, c, scale);
+}
+
+int gfx_text_w(const char *s, int scale) { return (int)sd_strlen(s) * 6 * scale - scale; }

@@ -1,0 +1,39 @@
+# FM1 Sunset Driver - a smoke test of the FM-1 port on fm1-base's host simulator (the device's app.c and platform):
+# the start screen (parked), PLAY drives off while a computer records over USB, the help page, an edit, a saved route
+# that outlives a reboot.
+master 3000
+wav drive.wav
+wait 3000
+shot title.png
+# a computer starts recording the USB audio, then PLAY
+usb_rec usb.wav
+tap PLAY
+wait 5000
+shot boot.png
+usb_recstop
+expect usb_rec_frames >100000
+expect usb_audio_full 1
+# the help page (HOME held)
+press HOME
+wait 1200
+shot help.png
+release HOME
+wait 300
+# CAR (the first low white key) selected, K1 turned: its colour
+tapkey w0
+wait 200
+turn K1 3
+wait 400
+shot edit.png
+# save it to route 1: SAVE twice
+tap SAVE
+wait 300
+tap SAVE
+wait 1500
+expect store_writes >0
+wait 7000
+wavstop
+peakreset
+reboot
+wait 3000
+shot reboot.png

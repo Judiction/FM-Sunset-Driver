@@ -1,0 +1,9 @@
+# build output and local packages (the .fwsc is attached to each GitHub release)
+build/
+firmware/
+sim/
+app/build/
+# private test tools
+tools/bench.c
+tools/harness.c
+tools/build_harness.sh

@@ -1,0 +1,35 @@
+# FM1 Sunset Driver - fm1-base build settings (tools/build.py). Built by build_fm1.bat (WSL, JieLi's toolchain).
+name = "SUNSET_DRIVER"
+id_prefix = "FM-1_991"           # identity: releases FM-1_991XXYYZZ (0.2 = FM-1_991000200), checked free on The Firmware Hub
+usb_manufacturer = "Sunset Driver"
+usb_product = "SUNSET DRIVER FM-1"
+include = ["../src"]
+o2 = ["../src/sd_params.c", "../src/sd_world.c", "../src/sd_synth.c", "../src/sd_audio.c",
+      "../src/sd_gfx.c", "../src/sd_scene.c", "../src/sd_core.c"]
+o2_include = ["sd_fm1_config.h"]   # every engine unit: its big buffers in the pool (SD_BIG = PLAT_POOL)
+words = "words.tsv"
+ble = false                    # no radio: smaller, nothing of JieLi's libraries linked
+companion = false
+# USB-C audio: the FM-1 shows up as a USB audio device; a phone or computer records the mix (fm1-base default, stated)
+usb_audio_in = true
+# safety and headroom
+audio_ahead = true             # a block of slack: a spike in the render (a chord's start) plays whole
+stack_check = true             # the build fails if any stack's worst case could overflow
+ir_pass = "ir_copy.py"         # (unchanged IR: what the stack check reads)
+crash_history = true           # a crash's record kept across power-offs (tools/fm1_remote.py crashes)
+input_hz = 5000                # the panel scanned at 5 kHz (knobs to ~110 clicks/s): ~4 % of the CPU back
+# the second core: the pads and the bells render there while the first core does the rest (sd_synth.c job_voices)
+cpu2 = true
+cpu2_fallback = true           # a unit whose second core misreads: one core from then on, no restart
+cpu2_stack = 4096
+# for the installer page and firmware hubs
+tagline = "a generative drive into the sunset"
+licence = "MPL-2.0"
+author = "BE A STEREOTYPE"
+site = "https://beastereotype.com"
+repo = "https://github.com/Judiction/FM-Sunset-Driver"
+install = "https://github.com/Judiction/FM-Sunset-Driver/releases/latest"
+screenshot = "docs/card.png"
+credits = "Built on fm1-base by Charles Vestal and felucca-bsp by Leo Kuroshita (Hügelton Instruments), both MPL-2.0; second-core code from Melodee by Kerem Kilic."
+description = "A generative audio-visual drive: a pixel-art car cruises toward the horizon and everything on the road plays a sound."
+tags = ["synth"]
